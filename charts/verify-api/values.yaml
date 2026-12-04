@@ -1,0 +1,21 @@
+replicaCount: 2
+
+image:
+  repository: ghcr.io/jttrinborg/verify-api
+  tag: 4d0c93b670605f47620f65027b71876711c59612
+
+service:
+  port: 80
+
+containerPort: 8080
+
+secret:
+  name: verify-api
+  key: TOTP_SECRET
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    memory: 128Mi

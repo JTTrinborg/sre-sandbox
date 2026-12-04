@@ -6,5 +6,5 @@ spec:
   selector:
     app: verify-api
   ports:
-    - port: 80
-      targetPort: 8080
+    - port: {{ .Values.service.port }}
+      targetPort: {{ .Values.containerPort }}

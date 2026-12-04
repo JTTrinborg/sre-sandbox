@@ -3,7 +3,7 @@ kind: Deployment
 metadata:
   name: verify-api
 spec:
-  replicas: 2
+  replicas: {{ .Values.replicaCount  }}
   selector:
     matchLabels:
       app: verify-api
@@ -14,29 +14,25 @@ spec:
     spec:
       containers:
         - name: verify-api
-          image: ghcr.io/jttrinborg/verify-api:4d0c93b670605f47620f65027b71876711c59612
+          image: {{ .Values.image.repository }}:{{ .Values.image.tag }}
           ports:
-            - containerPort: 8080
+            - containerPort: {{ .Values.containerPort }}
           env:
             - name: TOTP_SECRET
               valueFrom:
                 secretKeyRef:
-                  name: verify-api
-                  key: TOTP_SECRET
+                  name: {{ .Values.secret.name }}
+                  key: {{ .Values.secret.key }}
           readinessProbe:
             httpGet:
               path: /health
-              port: 8080
+              port: {{ .Values.containerPort }}
             periodSeconds: 5
           livenessProbe:
             httpGet:
               path: /health
-              port: 8080
+              port: {{ .Values.containerPort }}
             periodSeconds: 10
             failureThreshold: 3
           resources:
-            requests:
-              cpu: 50m
-              memory: 64Mi
-            limits:
-              memory: 128Mi
+            {{- toYaml .Values.resources | nindent 12 }}
