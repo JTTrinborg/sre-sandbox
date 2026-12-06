@@ -20,7 +20,7 @@ spec:
           args:
             - |
               while true; do
-                curl -s -o /dev/null -w "%{http_code}\n" \
+                curl -s --max-time 2 -o /dev/null -w "%{http_code}\n" \
                   -X POST http://verify-api/verify \
                   -H "Content-Type: application/json" \
                   -d '{"user_id":"loadgen","code":"000000"}'
