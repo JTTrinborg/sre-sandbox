@@ -18,9 +18,12 @@ spec:
           image: curlimages/curl:8.11.1
           command: ["sh", "-c"]
           args:
+            - sh
+            - -c
             - |
               while true; do
-                curl -s -o /dev/null -X POST http://verify-api/verify \
+                curl -s -o /dev/null -w "%{http_code}\n" \
+                  -X POST http://verify-api/verify \
                   -H "Content-Type: application/json" \
                   -d '{"user_id":"loadgen","code":"000000"}'
                 sleep 0.2
