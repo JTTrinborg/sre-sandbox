@@ -20,4 +20,4 @@ resources:
   limits:
     memory: 128Mi
 
-failRate: "0.0"
+failRate: "0"
