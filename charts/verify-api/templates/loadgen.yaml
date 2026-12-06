@@ -18,8 +18,6 @@ spec:
           image: curlimages/curl:8.11.1
           command: ["sh", "-c"]
           args:
-            - sh
-            - -c
             - |
               while true; do
                 curl -s -o /dev/null -w "%{http_code}\n" \
