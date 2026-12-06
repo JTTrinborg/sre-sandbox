@@ -11,10 +11,9 @@ app = FastAPI()
 app.mount("/metrics", make_asgi_app())
 totp_secret = os.environ["TOTP_SECRET"] 
 totp = pyotp.TOTP(totp_secret)
-REQUEST_COUNTER = Counter("requests_total", "Total number of API requests", ["endpoint", "status"])
+REQUEST_COUNTER = Counter("requests_total", "Total number of API requests", ["route", "status"])
 KNOWN_ENDPOINTS = {"/health", "/verify"}
-REQUEST_LATENCY = Histogram("request_latency_seconds", "Request latency in seconds", ["endpoint"])
-FAIL_RATE = float(os.getenv("FAIL_RATE", 0.0))
+REQUEST_LATENCY = Histogram("request_latency_seconds", "Request latency in seconds", ["route"])
 
 
 ###  CLASSES
@@ -40,8 +39,8 @@ async def count_requests(request: Request, call_next):
         path = request.url.path
         if not path.startswith("/metrics"):
             endpoint = path if path in KNOWN_ENDPOINTS else "other"
-            REQUEST_COUNTER.labels(endpoint=endpoint, status=status).inc()
-            REQUEST_LATENCY.labels(endpoint=endpoint).observe(latency)
+            REQUEST_COUNTER.labels(route=endpoint, status=status).inc()
+            REQUEST_LATENCY.labels(route=endpoint).observe(latency)
 
 # Health checker endpoint
 @app.get("/health")
