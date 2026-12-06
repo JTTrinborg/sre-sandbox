@@ -1,0 +1,9 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: verify-api-dashboard
+  labels:
+    grafana_dashboard: "1"
+data:
+  verify-api-slo.json: |-
+{{ .Files.Get "dashboards/slo.json" | indent 4 }}
