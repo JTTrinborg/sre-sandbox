@@ -20,7 +20,7 @@ resources:
   limits:
     memory: 128Mi
 
-failRate: "0.00"
+failRate: "0.3"
 
 loadgen:
   enabled: true
