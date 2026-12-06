@@ -4,7 +4,7 @@ metadata:
   name: verify-api
 spec:
   podTargetLabels:
-    - rollout-pod-template-hash
+    - rollouts-pod-template-hash
   selector:
     matchLabels:
       app: verify-api
