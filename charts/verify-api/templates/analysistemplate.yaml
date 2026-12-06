@@ -7,6 +7,7 @@ spec:
     - name: canary-hash
   metrics:
     - name: success-rate
+      initialDelay: 1m
       interval: 30s
       count: 4
       failureLimit: 1
