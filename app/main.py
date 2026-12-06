@@ -11,6 +11,7 @@ app = FastAPI()
 app.mount("/metrics", make_asgi_app())
 totp_secret = os.environ["TOTP_SECRET"] 
 totp = pyotp.TOTP(totp_secret)
+FAIL_RATE = float(os.getenv("FAIL_RATE", 0.0))
 REQUEST_COUNTER = Counter("requests_total", "Total number of API requests", ["route", "status"])
 KNOWN_ENDPOINTS = {"/health", "/verify"}
 REQUEST_LATENCY = Histogram("request_latency_seconds", "Request latency in seconds", ["route"])
