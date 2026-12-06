@@ -2,9 +2,12 @@ apiVersion: v1
 kind: Service
 metadata:
   name: verify-api
+  labels:
+    app: verify-api
 spec:
   selector:
     app: verify-api
   ports:
-    - port: {{ .Values.service.port }}
+    - name: http
+      port: {{ .Values.service.port }}
       targetPort: {{ .Values.containerPort }}

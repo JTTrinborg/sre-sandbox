@@ -1,0 +1,12 @@
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: verify-api
+spec:
+  selector:
+    matchLabels:
+      app: verify-api
+  endpoints:
+    - port: {{ .Values.service.port }}
+      path: /metrics
+      interval: 15s
