@@ -13,8 +13,8 @@ I built this to close my Kubernetes gap. It is a learning project, not productio
 | 3 | k3d cluster, Helm chart with probes and resource limits | ✅ Done |
 | 4 | Argo CD syncing the chart from this repo, with self-heal | ✅ Done |
 | 5 | Prometheus, Grafana and an SLO dashboard | ✅ Done |
-| 6 | Argo Rollouts canary with automatic rollback | ⏳ Next |
-| 7 | Chaos test with a deliberately broken release | ⬜ |
+| 6 | Argo Rollouts canary with automatic rollback | ✅ Done |
+| 7 | Chaos test with a deliberately broken release | ⏳ Next |
 | 8 | Blameless postmortem | ⬜ |
 
 ## Architecture
@@ -28,12 +28,14 @@ Argo CD (in cluster) ──pulls──▶ charts/verify-api
    │
    ▼
 k3d cluster "sre"
- ├─ default      verify-api Deployment (2 pods) + Service + ServiceMonitor
- ├─ argocd       Argo CD
- └─ monitoring   kube-prometheus-stack (Prometheus, Grafana, operator)
-                      │
-                      ▼
-                 SLO dashboard: success rate, p95 latency, request rate
+ ├─ default        verify-api Rollout (4 pods) + Service + ServiceMonitor
+ │                 AnalysisTemplate + in-cluster load generator
+ ├─ argocd         Argo CD
+ ├─ argo-rollouts  Argo Rollouts controller
+ └─ monitoring     kube-prometheus-stack (Prometheus, Grafana, operator)
+                        │
+                        ├──▶ SLO dashboard: success rate, p95 latency, request rate
+                        └──▶ canary analysis: success rate per pod-template-hash
 ```
 
 The cluster runs locally in k3d inside WSL2 on my desktop. I work on it remotely from a Mac over Tailscale and VS Code Remote SSH.
@@ -53,6 +55,8 @@ The cluster runs locally in k3d inside WSL2 on my desktop. I work on it remotely
 | `requests_total` | Counter | `route`, `status` |
 | `request_latency_seconds` | Histogram | `route` |
 
+The ServiceMonitor also copies the pod label `rollouts-pod-template-hash` onto every series, so Prometheus can tell canary pods from stable pods.
+
 ### Configuration
 
 | Variable | Required | Default | Purpose |
@@ -71,7 +75,38 @@ A 401 is a user typing the wrong code, so it counts as success. Only 5xx means t
 
 The dashboard also shows request rate. 100% success on zero requests means nobody is reaching the service, not that it works.
 
-Setting `failRate: "0.3"` in Git turns the success rate panel red within a minute, without touching kubectl or the code.
+## Canary releases
+
+The chart deploys an Argo Rollouts `Rollout` instead of a `Deployment`. A new version goes through these steps.
+
+```
+setWeight 25 ──▶ analysis ──▶ pause 1m ──▶ setWeight 50 ──▶ pause 1m ──▶ 100 %
+                    │
+                    └── success rate < 99 % twice ──▶ abort, canary scaled down, stable keeps 100 %
+```
+
+The analysis waits one minute, then queries Prometheus four times, 30 seconds apart. It measures only the canary pods, selected by their pod-template-hash.
+
+```promql
+1 - (
+  (sum(rate(requests_total{route="/verify", status=~"5..", rollouts_pod_template_hash="<canary>"}[1m])) or vector(0))
+  /
+  sum(rate(requests_total{route="/verify", rollouts_pod_template_hash="<canary>"}[1m]))
+)
+```
+
+An in-cluster load generator sends about five requests per second to `/verify` through the Service, so the canary always has traffic to judge.
+
+### Test results
+
+| Test | Change in Git | Analysis | Outcome |
+| --- | --- | --- | --- |
+| Good version | `failRate: "0.00"` | ✔ Successful, 4 of 4 | Rolled out to 100 % on its own |
+| Bad version | `failRate: "0.3"` | ✖ Failed, 2 of 2 under 99 % | Aborted on its own. Stable kept serving, no human involved |
+
+During the bad release the canary had about 25 % of traffic, and about 11 % of all `/verify` calls failed until the abort.
+
+**Open observation.** The first run of the bad release ended in `Error` with no data, not `Failed`. It happened while a previous canary was replaced mid-rollout, and Prometheus data was lost in a lab restart before I could confirm the cause. Most likely a target discovery delay. A retry of the same revision measured correctly.
 
 ## Run it
 
@@ -86,7 +121,13 @@ Setting `failRate: "0.3"` in Git turns the success rate panel red within a minut
 | `http://localhost:18090` | Prometheus |
 | `http://localhost:18300` | Grafana |
 
-Run the service locally without Kubernetes:
+Watch a rollout.
+
+```bash
+kubectl argo rollouts get rollout verify-api --watch
+```
+
+Run the service locally without Kubernetes.
 
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
@@ -113,6 +154,12 @@ uvicorn app.main:app --reload --port 18080
 
 **Pull-based GitOps.** Argo CD runs inside the cluster and pulls from Git. No credentials to the cluster live outside it. Manual changes with kubectl are reverted by self-heal.
 
+**Fail closed on missing data.** If the analysis gets no data, the rollout aborts. No data never counts as healthy.
+
+**Measure the canary, not the average.** The query filters on the canary's pod-template-hash. An average over all pods would hide a broken canary behind three healthy stable pods.
+
+**Synthetic traffic inside the cluster.** A port-forward pins one pod, so it can't reach the canary. A small curl loop in the cluster goes through the Service and spreads over every pod.
+
 **Ports in the 18000 range.** Docker Desktop on the same machine holds 3000, 8000, 8080, 9090 and more. Everything this lab starts uses 18xxx to avoid collisions.
 
 ## Incidents
@@ -129,7 +176,9 @@ A metrics change accidentally deleted the line defining `FAIL_RATE`. I tested `/
 | 17:37 | `git revert` of the deploy commit pushed |
 | 17:40 | Argo CD hadn't picked up the revert. A hard refresh forced the rollback |
 
-**What it showed.** Readiness only checks `/health`, so a broken `/verify` was rolled out as healthy. Rolling back through Git waited on Argo CD's polling interval of up to three minutes. Both point at step 6, where the canary watches the error rate and rolls back on its own.
+**What it showed.** Readiness only checks `/health`, so a broken `/verify` was rolled out as healthy. Rolling back through Git waited on Argo CD's polling interval of up to three minutes.
+
+**What changed.** Step 6 now catches this class of failure. A release that breaks `/verify` reaches one pod, fails the analysis and is rolled back in about two minutes, without waiting for a human or for Git.
 
 ## What I learned along the way
 
@@ -138,6 +187,11 @@ A metrics change accidentally deleted the line defining `FAIL_RATE`. I tested `/
 - A failure-injection bug returned 500 to the client but was never counted, which exposed a gap in the middleware. Fixed with `try`/`finally`.
 - `helm template` renders without errors even when the YAML is invalid Kubernetes. `kubectl apply --dry-run=server` catches it.
 - An Argo CD Application that points at a Helm repo doesn't read its own file from Git. Changing its values means applying the Application again. The fix is the app-of-apps pattern.
+- The first canary analysis aborted with no data. `rate(...[1m])` needs at least two scrapes, so the analysis now waits one minute before its first measurement.
+- A release with the same pod template as stable skips every canary step and goes straight to 100 %. Argo Rollouts treats it as a rollback to a known good version. Each test needed a unique value.
+- Pushing a new version mid-canary throws the running canary away. One change through the pipeline at a time.
+- A Grafana dashboard built in the UI vanished after a lab restart, because Grafana had no persistent storage. Dashboards belong in Git as code.
+- After an automatic abort, Git still describes the bad version. The cluster is safe, but Git and reality disagree until someone reverts in Git.
 
 ## Use of AI tools
 
