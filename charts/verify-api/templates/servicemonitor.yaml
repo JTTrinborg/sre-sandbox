@@ -7,6 +7,6 @@ spec:
     matchLabels:
       app: verify-api
   endpoints:
-    - port: {{ .Values.service.port }}
-      path: /metrics
+    - port: http
+      path: /metrics/
       interval: 15s
