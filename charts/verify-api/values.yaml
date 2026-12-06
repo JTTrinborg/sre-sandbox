@@ -2,7 +2,7 @@ replicaCount: 2
 
 image:
   repository: ghcr.io/jttrinborg/verify-api
-  tag: 4d0c93b670605f47620f65027b71876711c59612
+  tag: 3a5adedc4aa70694e662eb78f6b963e3f4d5b693
 
 service:
   port: 80
