@@ -20,6 +20,11 @@ spec:
             resources:
               requests:
                 memory: 400Mi
+        grafana:
+          admin:
+            existingSecret: grafana-admin
+            userKey: admin-user
+            passwordKey: admin-password
         alertmanager:
           enabled: false
         kubeEtcd:
