@@ -21,3 +21,6 @@ resources:
     memory: 128Mi
 
 failRate: "0"
+
+loadgen:
+  enabled: true

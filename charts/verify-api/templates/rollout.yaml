@@ -7,6 +7,13 @@ spec:
     canary:
       steps:
         - setWeight: 25
+        - analysis:
+            templates:
+              - templateName: verify-api-success-rate
+            args:
+              - name: canary-hash
+                valueFrom:
+                  podTemplateHashValue: Latest
         - pause: { duration: 1m }
         - setWeight: 50
         - pause: { duration: 1m }

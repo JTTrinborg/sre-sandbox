@@ -1,0 +1,22 @@
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: verify-api-success-rate
+spec:
+  args:
+    - name: canary-hash
+  metrics:
+    - name: success-rate
+      interval: 30s
+      count: 4
+      failureLimit: 1
+      successCondition: result[0] >= 0.99
+      provider:
+        prometheus:
+          address: http://kube-prometheus-stack-prometheus.monitoring.svc:9090
+          query: |
+            1 - (
+              (sum(rate(requests_total{route="/verify", status=~"5..", rollouts_pod_template_hash="{{ "{{args.canary-hash}}" }}"}[1m])) or vector(0))
+              /
+              sum(rate(requests_total{route="/verify", rollouts_pod_template_hash="{{ "{{args.canary-hash}}" }}"}[1m]))
+            )

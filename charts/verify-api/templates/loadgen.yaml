@@ -1,0 +1,34 @@
+{{- if .Values.loadgen.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: verify-api-loadgen
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: verify-api-loadgen
+  template:
+    metadata:
+      labels:
+        app: verify-api-loadgen
+    spec:
+      containers:
+        - name: loadgen
+          image: curlimages/curl:8.11.1
+          command: ["sh", "-c"]
+          args:
+            - |
+              while true; do
+                curl -s -o /dev/null -X POST http://verify-api/verify \
+                  -H "Content-Type: application/json" \
+                  -d '{"user_id":"loadgen","code":"000000"}'
+                sleep 0.2
+              done
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 32Mi
+{{- end }}
