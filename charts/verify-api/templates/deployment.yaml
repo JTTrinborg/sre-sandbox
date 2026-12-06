@@ -18,6 +18,8 @@ spec:
           ports:
             - containerPort: {{ .Values.containerPort }}
           env:
+            - name: FAIL_RATE
+              value: {{ .Values.failRate | quote }}
             - name: TOTP_SECRET
               valueFrom:
                 secretKeyRef:

@@ -19,3 +19,5 @@ resources:
     memory: 64Mi
   limits:
     memory: 128Mi
+
+failRate: "0.0"
