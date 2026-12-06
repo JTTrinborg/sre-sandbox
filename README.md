@@ -14,8 +14,7 @@ I built this to close my Kubernetes gap. It is a learning project, not productio
 | 4 | Argo CD syncing the chart from this repo, with self-heal | ✅ Done |
 | 5 | Prometheus, Grafana and an SLO dashboard | ✅ Done |
 | 6 | Argo Rollouts canary with automatic rollback | ✅ Done |
-| 7 | Chaos test with a deliberately broken release | ⏳ Next |
-| 8 | Blameless postmortem | ⬜ |
+| 7 | Chaos test, killing pods under load | ✅ Done |
 
 ## Architecture
 
@@ -30,6 +29,7 @@ Argo CD (in cluster) ──pulls──▶ charts/verify-api
 k3d cluster "sre"
  ├─ default        verify-api Rollout (4 pods) + Service + ServiceMonitor
  │                 AnalysisTemplate + in-cluster load generator
+ │                 Grafana dashboard as a ConfigMap
  ├─ argocd         Argo CD
  ├─ argo-rollouts  Argo Rollouts controller
  └─ monitoring     kube-prometheus-stack (Prometheus, Grafana, operator)
@@ -95,7 +95,7 @@ The analysis waits one minute, then queries Prometheus four times, 30 seconds ap
 )
 ```
 
-An in-cluster load generator sends about five requests per second to `/verify` through the Service, so the canary always has traffic to judge.
+An in-cluster load generator sends about five requests per second to `/verify` through the Service, so the canary always has traffic to judge. It logs the HTTP status of every call, with a 2 second timeout, so it also measures what a client experiences.
 
 ### Test results
 
@@ -107,6 +107,28 @@ An in-cluster load generator sends about five requests per second to `/verify` t
 During the bad release the canary had about 25 % of traffic, and about 11 % of all `/verify` calls failed until the abort.
 
 **Open observation.** The first run of the bad release ended in `Error` with no data, not `Failed`. It happened while a previous canary was replaced mid-rollout, and Prometheus data was lost in a lab restart before I could confirm the cause. Most likely a target discovery delay. A retry of the same revision measured correctly.
+
+## Chaos test
+
+**Hypothesis.** If pods die, the success rate stays above 99 %.
+
+| Experiment | Server side, dashboard | Client side, load generator |
+| --- | --- | --- |
+| Delete 2 of 4 pods | 100 % | No errors. The Service dropped the dead pods and the other two took the traffic |
+| Force delete all 4 pods | 100 % | 7 of 269 calls failed with no connection, 97.4 % success |
+
+**Finding.** With all pods gone the service broke its SLO for that minute, but the dashboard stayed green. The metrics come from the app itself, and a dead app counts nothing. Calls that never reach the app are invisible to server-side metrics.
+
+**What I would add next.**
+
+- Synthetic monitoring from outside the app, for example Prometheus Blackbox Exporter, so the SLI measures what users see.
+- A PodDisruptionBudget, so voluntary disruptions like node maintenance never take every pod at once.
+
+Count what the client saw during the last minute.
+
+```bash
+kubectl logs -l app=verify-api-loadgen --since=1m --tail=-1 | sort | uniq -c
+```
 
 ## Run it
 
@@ -160,6 +182,8 @@ uvicorn app.main:app --reload --port 18080
 
 **Synthetic traffic inside the cluster.** A port-forward pins one pod, so it can't reach the canary. A small curl loop in the cluster goes through the Service and spreads over every pod.
 
+**Dashboards as code.** The Grafana dashboard lives in `charts/verify-api/dashboards/slo.json`. A ConfigMap with the label `grafana_dashboard: "1"` loads it through the Grafana sidecar. It survives restarts and is reviewed like any other code. The JSON is read with `.Files.Get`, so Helm doesn't try to template it.
+
 **Ports in the 18000 range.** Docker Desktop on the same machine holds 3000, 8000, 8080, 9090 and more. Everything this lab starts uses 18xxx to avoid collisions.
 
 ## Incidents
@@ -192,6 +216,10 @@ A metrics change accidentally deleted the line defining `FAIL_RATE`. I tested `/
 - Pushing a new version mid-canary throws the running canary away. One change through the pipeline at a time.
 - A Grafana dashboard built in the UI vanished after a lab restart, because Grafana had no persistent storage. Dashboards belong in Git as code.
 - After an automatic abort, Git still describes the bad version. The cluster is safe, but Git and reality disagree until someone reverts in Git.
+- A ConfigMap with empty data passed `kubectl apply --dry-run=server`. The folder was named `dashboard`, the template read `dashboards`, and `.Files.Get` returns an empty string without an error. Valid is not the same as correct.
+- Grafana 12 exports dashboards in a new v2 resource format by default. The provisioning sidecar needs the classic JSON model.
+- `kubectl logs -l <selector>` shows only the last 10 lines per pod unless you pass `--tail=-1`. It made a test look like the load generator had stalled.
+- My load generator used `curl -s` and logged nothing, so my first chaos test was blind. A test that can't see failure will always pass.
 
 ## Use of AI tools
 
