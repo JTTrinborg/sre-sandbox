@@ -3,6 +3,8 @@ kind: ServiceMonitor
 metadata:
   name: verify-api
 spec:
+  podTargetLabels:
+    - rollout-pod-template-hash
   selector:
     matchLabels:
       app: verify-api
